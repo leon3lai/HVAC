@@ -151,7 +151,7 @@ legend{padding:0;margin-bottom:6px;font-size:14px;font-weight:700;color:var(--so
 </script>
 <script>// 內容：部件說明、鏡頭、標籤、導覽。座標單位跟 model.json 一樣：x 往右、y 往車頭、z 往上。
 const PARTS={
- all:{n:'整台 HVAC',what:'車上的空調箱。右邊吸風，左邊把風變冷、變熱，再送出去。',does:'裡面有幾片會轉的門，叫風門。風從哪裡進、多熱、往哪裡吹，都靠風門決定。',how:'拖曳可以轉，滾輪或兩指可以縮放。點模型上的部件，鏡頭就會靠過去。',hl:'怎麼看',opt:['out','in']},
+ all:{n:'整台 HVAC',what:'車上的空調箱。右邊吸風，左邊把風變冷、變熱，再送出去。',does:'裡面有幾片會轉的門，叫風門。風從哪裡進、多熱、往哪裡吹，都靠風門決定。',how:'左鍵拖曳可以轉，右鍵拖曳可以平移，滾輪縮放。手機用一指轉，兩指平移和縮放。點模型上的部件，鏡頭就會靠過去。',hl:'怎麼看',opt:['out','in']},
  intake:{n:'進風箱',up:'all',what:'風進來的地方，有兩個入口。',does:'斜的格柵吸車裡的風，後面的罩子吸車外的風。裡面一片風門，一次只開一個入口。',how:'風門卡住，就只剩一種進風。一直停在內循環，車窗容易起霧。',opt:['out','in','ctl'],ctl:'rec',steps:['選內循環或外循環','馬達轉白盤','搖臂帶風門','換一個入口']},
  filter:{n:'濾網',up:'all',what:'一片摺起來的濾紙，躺在鼓風機上面。',does:'擋住灰塵、花粉和葉子，不讓它們跟著風跑進去。',how:'太髒會堵住，風變小，聲音變大。',opt:['out','in']},
  blower:{n:'鼓風機',up:'all',what:'一顆馬達，帶著像滾籠的扇葉。',does:'從上面吸風，往旁邊甩出去。整台的風都靠它推。',how:'它不轉就沒有風，冷氣和暖氣都吹不出來。',opt:['out','in','ctl'],ctl:'fan',steps:['打開鼓風機','扇葉轉動','風被甩進風道']},
@@ -444,12 +444,14 @@ function init3d(){
 }
 async function load(){ await new Promise(r=>setTimeout(r,30)); return JSON.parse(document.getElementById('model').textContent); }
 function input(){
- const c=$('cv'), ps=new Map(); let moved=0, pd=0; const ray=new THREE.Raycaster();
+ const c=$('cv'), ps=new Map(); let moved=0, pd=0, pm=null, right=false; const ray=new THREE.Raycaster();
  const hit=e=>{const r=c.getBoundingClientRect(); ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2},cam); for(const h of ray.intersectObjects(picks,false)){let o=h.object,ok=true; for(let q=o;q;q=q.parent)if(!q.visible)ok=false; const p=o.name, k=SHELL[p]; if(!ok||(k&&(sh[k].g>.5||sh[k].f<.5)))continue; const mk=o.material.userData.key; if(mk&&(sh[mk].f<.5))continue; if(/^(boxwall|intakewall|blowerin)$/.test(p))continue; return o.userData.pick&&/R$|Rec$/.test(o.userData.pick)&&PICK[p]==='motor'?'motor2':PICK[p]} return null};
- c.addEventListener('pointerdown',e=>{c.setPointerCapture(e.pointerId); ps.set(e.pointerId,[e.clientX,e.clientY]); moved=0; pd=0; c.classList.add('grab')});
+ const pan=(dx,dy)=>{ const k=2*Math.tan(FOV*D/2)*cv.r/H, y=cv.yaw*D, p=cv.pitch*D, s=Math.sin(p)*dy; const t=cv.t; t.set(clamp(t.x-(Math.cos(y)*dx+Math.sin(y)*s)*k,-.3,2.7),clamp(t.y-(Math.sin(y)*dx-Math.cos(y)*s)*k,-.7,1.5),clamp(t.z+Math.cos(p)*dy*k,.4,2.1)); $('home').disabled=false };   // 平移：看的點跟著手移，不會拖到整台都不見
+ c.addEventListener('contextmenu',e=>e.preventDefault());
+ c.addEventListener('pointerdown',e=>{c.setPointerCapture(e.pointerId); if(!ps.size)right=e.button===2; ps.set(e.pointerId,[e.clientX,e.clientY]); moved=0; pd=0; pm=null; c.classList.add('grab')});
  c.addEventListener('pointermove',e=>{ const p=ps.get(e.pointerId); if(!p){if(e.pointerType==='mouse'&&META)c.classList.toggle('hit',!!hit(e)); return} const dx=e.clientX-p[0],dy=e.clientY-p[1]; ps.set(e.pointerId,[e.clientX,e.clientY]); moved+=Math.abs(dx)+Math.abs(dy); if(moved<5)return; fly=null; if(tour&&tour.play)pause();
-  if(ps.size===1){cv.yaw-=dx*.32; cv.pitch=clamp(cv.pitch+dy*.28,-35,85)} else {const[a,b]=[...ps.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]); if(pd)cv.r=clamp(cv.r*pd/d,.7,12); pd=d}});
- const up=e=>{ if(!ps.delete(e.pointerId))return; pd=0; if(!ps.size)c.classList.remove('grab'); if(e.type==='pointerup'&&moved<6&&META){const p=hit(e); if(p)tap(p)} };
+  if(ps.size===1){if(right)pan(dx,dy);else{cv.yaw-=dx*.32; cv.pitch=clamp(cv.pitch+dy*.28,-35,85)}} else {const[a,b]=[...ps.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]),m=[(a[0]+b[0])/2,(a[1]+b[1])/2]; if(pd)cv.r=clamp(cv.r*pd/d,.7,12); if(pm)pan(m[0]-pm[0],m[1]-pm[1]); pd=d; pm=m}});
+ const up=e=>{ if(!ps.delete(e.pointerId))return; pd=0; pm=null; if(!ps.size)c.classList.remove('grab'); if(e.type==='pointerup'&&moved<6&&!right&&META){const p=hit(e); if(p)tap(p)} };
  c.addEventListener('pointerup',up); c.addEventListener('pointercancel',up);
  c.addEventListener('wheel',e=>{e.preventDefault(); fly=null; cv.r=clamp(cv.r*Math.exp(e.deltaY*(e.deltaMode?.03:.0011)),.7,12)},{passive:false});
  addEventListener('keydown',e=>{if(e.key==='Escape'){if(tour)stopTour();else $('back').click()}});
